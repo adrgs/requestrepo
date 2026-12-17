@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -444,10 +444,12 @@ A     ns1   <SERVER_IP>
 
 ### Production (requestrepo.com)
 
-Production runs on `130.61.138.67` (ssh as `ubuntu`):
+Production runs on `193.122.55.219` (ssh as `ubuntu`). This box also serves the
+authoritative DNS for `requestrepo.com` (delegated as `ns1/ns2.wtl.pw`), so if it
+is down the domain stops resolving entirely:
 
 ```bash
-ssh ubuntu@130.61.138.67
+ssh ubuntu@193.122.55.219
 cd /home/ubuntu/requestrepo-prod
 docker compose pull && docker compose up -d
 docker logs -f requestrepo  # monitor
@@ -455,3 +457,15 @@ docker logs -f requestrepo  # monitor
 
 Config: `/home/ubuntu/requestrepo-prod/.env`
 Image: `ghcr.io/adrgs/requestrepo:latest` (built by GitHub Actions Release workflow on push to main)
+
+The host has only ~954 MB RAM. Repeated global OOM kills (Oct 22, Oct 31, Nov 8
+2026) took the whole site + DNS down for days because the kernel killed the
+requestrepo process before its cgroup limit engaged, and the container then sat
+in "stopped" state without Docker honoring the restart policy. Mitigations in
+place on the host (do not raise these without swapping the instance to more RAM):
+
+- `mem_limit: 600m` in `docker-compose.yml` (prod only) — cgroup OOM now fires
+  before global OOM, so Docker restarts the container cleanly
+- `CACHE_MAX_MEMORY_PCT=0.4` in prod `.env`
+- `requestrepo-watchdog.timer` — systemd timer (1 min) that runs
+  `docker start requestrepo` if the container is stopped
